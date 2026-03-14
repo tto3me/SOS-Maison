@@ -1,0 +1,5 @@
+{
+  "name": "SOS Maison",
+  "description": "The premier platform for connecting with top-rated plumbers and electricians across France. Fast, secure, and reliable.",
+  "requestFramePermissions": ["geolocation"]
+}

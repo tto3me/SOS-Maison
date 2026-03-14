@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile for both clients and professionals",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["client", "pro"] },
+        "proType": { "type": "string", "enum": ["plumber", "electrician", "none"] },
+        "location": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" },
+            "address": { "type": "string" }
+          }
+        },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "isOnline": { "type": "boolean" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Service order details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "proId": { "type": "string" },
+        "proName": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "completed", "paid", "cancelled"] },
+        "missionDescription": { "type": "string" },
+        "price": { "type": "number" },
+        "location": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" },
+            "address": { "type": "string" }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "status", "missionDescription", "price", "location"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Review for a professional",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "proId": { "type": "string" },
+        "rating": { "type": "number" },
+        "comment": { "type": "string" },
+        "proResponse": { "type": "string", "description": "Private response from the professional" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "clientId", "proId", "rating"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "In-app message between user and pro",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "senderId", "text"]
+    }
+  },
+  "firestore": {
+    "users": {
+      "schema": "User",
+      "description": "Collection of user profiles"
+    },
+    "orders": {
+      "schema": "Order",
+      "description": "Collection of service orders"
+    },
+    "reviews": {
+      "schema": "Review",
+      "description": "Collection of reviews for professionals"
+    },
+    "messages": {
+      "schema": "Message",
+      "description": "Collection of messages associated with orders"
+    }
+  }
+}

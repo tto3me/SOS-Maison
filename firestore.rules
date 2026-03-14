@@ -1,0 +1,166 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Fields:
+    //   - uid: string (required)
+    //   - email: string (required)
+    //   - displayName: string
+    //   - role: string (enum: 'client', 'pro')
+    //   - proType: string (enum: 'plumber', 'electrician', 'none')
+    //   - location: map (lat, lng, address)
+    //   - rating: number
+    //   - reviewCount: number
+    //   - isOnline: boolean
+    //
+    // Collection: orders
+    // Fields:
+    //   - id: string
+    //   - clientId: string (required)
+    //   - clientName: string
+    //   - proId: string
+    //   - proName: string
+    //   - status: string (enum: 'pending', 'accepted', 'rejected', 'completed', 'paid', 'cancelled')
+    //   - missionDescription: string (required)
+    //   - price: number (required)
+    //   - location: map (lat, lng, address)
+    //   - createdAt: timestamp
+    //   - updatedAt: timestamp
+    //
+    // Collection: reviews
+    // Fields:
+    //   - id: string
+    //   - orderId: string (required)
+    //   - clientId: string (required)
+    //   - proId: string (required)
+    //   - rating: number (required)
+    //   - comment: string
+    //   - createdAt: timestamp
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "tohmepvgc@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() > 0 &&
+             data.email is string && isValidEmail(data.email) &&
+             data.role in ['client', 'pro'] &&
+             (!('proType' in data) || data.proType in ['plumber', 'electrician', 'none']) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() < 100));
+    }
+
+    function isValidOrder(data) {
+      return data.clientId is string && data.clientId.size() > 0 &&
+             data.status in ['pending', 'accepted', 'rejected', 'completed', 'paid', 'cancelled'] &&
+             data.missionDescription is string && data.missionDescription.size() > 0 && data.missionDescription.size() < 1000 &&
+             data.price is number && data.price >= 0 &&
+             data.location is map &&
+             data.location.lat is number && data.location.lng is number;
+    }
+
+    function isValidReview(data) {
+      return data.orderId is string &&
+             data.clientId is string &&
+             data.proId is string &&
+             data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+             (!('comment' in data) || (data.comment is string && data.comment.size() < 500)) &&
+             (!('proResponse' in data) || (data.proResponse is string && data.proResponse.size() < 500));
+    }
+
+    function isValidMessage(data) {
+      return data.orderId is string &&
+             data.senderId is string &&
+             data.text is string && data.text.size() > 0 && data.text.size() < 2000;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && request.resource.data.role != 'admin';
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && 
+                    (request.resource.data.role == resource.data.role || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.clientId || request.auth.uid == resource.data.proId || isAdmin());
+      allow create: if isAuthenticated() && isValidOrder(request.resource.data) && request.auth.uid == request.resource.data.clientId;
+      allow update: if isAuthenticated() && (
+        (request.auth.uid == resource.data.clientId && isValidOrder(request.resource.data)) ||
+        (request.auth.uid == resource.data.proId && isValidOrder(request.resource.data)) ||
+        isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if true; // Publicly readable to see pro ratings
+      allow create: if isAuthenticated() && isValidReview(request.resource.data) && request.auth.uid == request.resource.data.clientId;
+      allow update: if isAuthenticated() && (
+        (request.auth.uid == resource.data.proId && isValidReview(request.resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['proResponse'])) ||
+        isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /messages/{messageId} {
+      allow read: if isAuthenticated() && (
+        get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.clientId == request.auth.uid ||
+        get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.proId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated() && isValidMessage(request.resource.data) && (
+        get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.clientId == request.auth.uid ||
+        get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.proId == request.auth.uid
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
