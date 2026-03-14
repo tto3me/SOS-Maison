@@ -95,7 +95,9 @@ service cloud.firestore {
              data.missionDescription is string && data.missionDescription.size() > 0 && data.missionDescription.size() < 1000 &&
              data.price is number && data.price >= 0 &&
              data.location is map &&
-             data.location.lat is number && data.location.lng is number;
+             data.location.lat is number && data.location.lng is number &&
+             (!('proId' in data) || (data.proId is string || data.proId == null)) &&
+             (!('proName' in data) || (data.proName is string || data.proName == null));
     }
 
     function isValidReview(data) {
@@ -126,11 +128,20 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      allow read: if isAuthenticated() && (request.auth.uid == resource.data.clientId || request.auth.uid == resource.data.proId || isAdmin());
+      allow read: if isAuthenticated() && (
+        request.auth.uid == resource.data.clientId || 
+        request.auth.uid == resource.data.proId || 
+        (resource.data.status == 'pending' && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'pro') ||
+        isAdmin()
+      );
       allow create: if isAuthenticated() && isValidOrder(request.resource.data) && request.auth.uid == request.resource.data.clientId;
       allow update: if isAuthenticated() && (
         (request.auth.uid == resource.data.clientId && isValidOrder(request.resource.data)) ||
         (request.auth.uid == resource.data.proId && isValidOrder(request.resource.data)) ||
+        (resource.data.status == 'pending' && request.resource.data.status == 'accepted' && 
+         request.resource.data.proId == request.auth.uid && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'pro' &&
+         isValidOrder(request.resource.data)) ||
         isAdmin()
       );
       allow delete: if isAdmin();
@@ -157,6 +168,13 @@ service cloud.firestore {
         get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.proId == request.auth.uid
       );
       allow update, delete: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isOwner(resource.data.userId);
+      allow create: if isAuthenticated(); // Pros can create notifications for clients
+      allow update: if isOwner(resource.data.userId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if isOwner(resource.data.userId) || isAdmin();
     }
 
     match /{path=**} {

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { collection, query, where, onSnapshot, doc, updateDoc, orderBy } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc, updateDoc, orderBy, addDoc } from 'firebase/firestore';
 import { useAuth } from '../App';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { Order, OrderStatus, Review } from '../types';
-import { Clock, MapPin, CheckCircle2, XCircle, CreditCard, MessageSquare, Star, Reply } from 'lucide-react';
+import { Clock, MapPin, CheckCircle2, XCircle, CreditCard, MessageSquare, Star, Reply, Navigation } from 'lucide-react';
 import { format } from 'date-fns';
 import { motion, AnimatePresence } from 'motion/react';
 import Chat from '../components/Chat';
@@ -18,6 +18,38 @@ export default function Dashboard() {
   const [reviewingOrder, setReviewingOrder] = useState<{id: string, proId: string} | null>(null);
   const [respondingToReview, setRespondingToReview] = useState<string | null>(null);
   const [responseMsg, setResponseMsg] = useState('');
+
+  const handleOnMyWay = async (order: Order) => {
+    try {
+      // Update order status
+      await updateDoc(doc(db, 'orders', order.id), {
+        isEnRoute: true,
+        updatedAt: new Date().toISOString()
+      });
+
+      // Create notification for client
+      await addDoc(collection(db, 'notifications'), {
+        userId: order.clientId,
+        title: 'Professional is on the way!',
+        message: `${profile?.displayName} is heading to your location for mission: ${order.missionDescription}`,
+        read: false,
+        createdAt: new Date().toISOString()
+      });
+
+      // Optionally get pro's current location to update their profile
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(async (position) => {
+          await updateDoc(doc(db, 'users', profile!.uid), {
+            'location.lat': position.coords.latitude,
+            'location.lng': position.coords.longitude,
+            'location.updatedAt': new Date().toISOString()
+          });
+        });
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
+    }
+  };
 
   useEffect(() => {
     if (!profile) return;
@@ -226,12 +258,26 @@ export default function Dashboard() {
                     )}
 
                     {profile?.role === 'pro' && order.status === 'accepted' && (
-                      <button
-                        onClick={() => updateOrderStatus(order.id, 'completed')}
-                        className="w-full bg-stone-900 text-white px-4 py-2 rounded-xl font-bold text-sm hover:bg-stone-800 transition-colors flex items-center justify-center gap-2"
-                      >
-                        <CheckCircle2 className="w-4 h-4" /> Mark Completed
-                      </button>
+                      <>
+                        {!order.isEnRoute ? (
+                          <button
+                            onClick={() => handleOnMyWay(order)}
+                            className="w-full bg-amber-500 text-white px-4 py-2 rounded-xl font-bold text-sm hover:bg-amber-400 transition-colors flex items-center justify-center gap-2"
+                          >
+                            <Navigation className="w-4 h-4" /> On My Way
+                          </button>
+                        ) : (
+                          <div className="w-full bg-amber-50 text-amber-600 px-4 py-2 rounded-xl font-bold text-sm flex items-center justify-center gap-2">
+                            <Navigation className="w-4 h-4 animate-pulse" /> En Route
+                          </div>
+                        )}
+                        <button
+                          onClick={() => updateOrderStatus(order.id, 'completed')}
+                          className="w-full bg-stone-900 text-white px-4 py-2 rounded-xl font-bold text-sm hover:bg-stone-800 transition-colors flex items-center justify-center gap-2"
+                        >
+                          <CheckCircle2 className="w-4 h-4" /> Mark Completed
+                        </button>
+                      </>
                     )}
 
                     {profile?.role === 'client' && order.status === 'completed' && (

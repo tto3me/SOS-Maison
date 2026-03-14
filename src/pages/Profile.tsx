@@ -1,16 +1,53 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../App';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
-import { User, Mail, MapPin, Star, Shield, Briefcase, Hammer, Power, Navigation } from 'lucide-react';
+import { User, Mail, MapPin, Star, Shield, Briefcase, Hammer, Power, Navigation, Map as MapIcon } from 'lucide-react';
 import { motion } from 'motion/react';
+import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+
+// Fix for default marker icons
+// @ts-ignore
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
+  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
+});
+
+function LocationPicker({ onLocationSelect, position }: { onLocationSelect: (lat: number, lng: number) => void, position: [number, number] | null }) {
+  useMapEvents({
+    click(e) {
+      onLocationSelect(e.latlng.lat, e.latlng.lng);
+    },
+  });
+
+  return position ? <Marker position={position} /> : null;
+}
 
 export default function Profile() {
   const { profile } = useAuth();
   const [isEditing, setIsEditing] = useState(false);
   const [displayName, setDisplayName] = useState(profile?.displayName || '');
   const [address, setAddress] = useState(profile?.location?.address || '');
+  const [coords, setCoords] = useState<[number, number] | null>(
+    profile?.location?.lat && profile?.location?.lng 
+      ? [profile.location.lat, profile.location.lng] 
+      : null
+  );
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (profile) {
+      setDisplayName(profile.displayName || '');
+      setAddress(profile.location?.address || '');
+      if (profile.location?.lat && profile.location?.lng) {
+        setCoords([profile.location.lat, profile.location.lng]);
+      }
+    }
+  }, [profile]);
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -19,13 +56,17 @@ export default function Profile() {
 
     try {
       const userRef = doc(db, 'users', profile.uid);
-      await updateDoc(userRef, { 
+      const updateData: any = { 
         displayName,
         'location.address': address,
-        // Mock coordinates for demo
-        'location.lat': 48.8566 + (Math.random() - 0.5) * 0.1,
-        'location.lng': 2.3522 + (Math.random() - 0.5) * 0.1
-      });
+      };
+
+      if (coords) {
+        updateData['location.lat'] = coords[0];
+        updateData['location.lng'] = coords[1];
+      }
+
+      await updateDoc(userRef, updateData);
       setIsEditing(false);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `users/${profile.uid}`);
@@ -124,6 +165,30 @@ export default function Profile() {
                     />
                   </div>
                 </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-stone-400 uppercase tracking-wider">Pin your location on the map</label>
+                  <div className="h-64 rounded-xl overflow-hidden border border-stone-200 relative">
+                    <MapContainer 
+                      center={coords || [48.8566, 2.3522]} 
+                      zoom={13} 
+                      style={{ height: '100%', width: '100%' }}
+                    >
+                      <TileLayer
+                        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                      />
+                      <LocationPicker 
+                        position={coords} 
+                        onLocationSelect={(lat, lng) => setCoords([lat, lng])} 
+                      />
+                    </MapContainer>
+                    <div className="absolute bottom-2 right-2 z-[1000] bg-white/90 backdrop-blur px-2 py-1 rounded text-[10px] font-bold text-stone-500 border border-stone-200 shadow-sm">
+                      Click to set pin
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={loading}

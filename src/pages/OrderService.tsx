@@ -3,10 +3,38 @@ import { useNavigate } from 'react-router-dom';
 import { collection, addDoc, query, where, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../App';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { Hammer, MapPin, Search, Sparkles, Navigation, Star, User, Circle } from 'lucide-react';
+import { Hammer, MapPin, Search, Sparkles, Navigation, Star, User, Circle, Map as MapIcon, List } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GoogleGenAI } from "@google/genai";
 import { UserProfile, ProType } from '../types';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+
+// Fix for default marker icons in Leaflet with React
+// @ts-ignore
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
+  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
+});
+
+// Custom marker for selected pro
+const selectedIcon = new L.Icon({
+  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
+  iconSize: [25, 41],
+  iconAnchor: [12, 41],
+  popupAnchor: [1, -34],
+  shadowSize: [41, 41]
+});
+
+function ChangeView({ center }: { center: [number, number] }) {
+  const map = useMap();
+  map.setView(center, 13);
+  return null;
+}
 
 export default function OrderService() {
   const { profile } = useAuth();
@@ -19,7 +47,20 @@ export default function OrderService() {
   const [pros, setPros] = useState<UserProfile[]>([]);
   const [selectedPro, setSelectedPro] = useState<UserProfile | null>(null);
   const [step, setStep] = useState(1);
+  const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
+  const [isSuccess, setIsSuccess] = useState(false);
   const navigate = useNavigate();
+
+  // Default center (Paris)
+  const [mapCenter, setMapCenter] = useState<[number, number]>([48.8566, 2.3522]);
+
+  useEffect(() => {
+    if (selectedPro?.location) {
+      setMapCenter([selectedPro.location.lat, selectedPro.location.lng]);
+    } else if (pros.length > 0 && pros[0].location) {
+      setMapCenter([pros[0].location.lat, pros[0].location.lng]);
+    }
+  }, [pros, selectedPro]);
 
   useEffect(() => {
     // Determine pro type based on keywords
@@ -76,7 +117,7 @@ export default function OrderService() {
       };
 
       await addDoc(collection(db, 'orders'), orderData);
-      navigate('/dashboard');
+      setIsSuccess(true);
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'orders');
     } finally {
@@ -117,7 +158,29 @@ export default function OrderService() {
       </div>
 
       <AnimatePresence mode="wait">
-        {step === 1 ? (
+        {isSuccess ? (
+          <motion.div
+            key="success"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="bg-white border border-stone-200 rounded-3xl p-12 text-center shadow-xl"
+          >
+            <div className="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-6">
+              <Sparkles className="w-10 h-10" />
+            </div>
+            <h2 className="text-3xl font-bold text-stone-900 mb-4">Mission Posted!</h2>
+            <p className="text-stone-500 mb-8 max-w-md mx-auto">
+              Your mission request has been sent to {selectedPro ? selectedPro.displayName : 'available professionals'}. 
+              You can track the progress and chat with the pro in your dashboard.
+            </p>
+            <button
+              onClick={() => navigate('/dashboard')}
+              className="bg-stone-900 text-white px-8 py-4 rounded-2xl font-bold text-lg hover:bg-stone-800 transition-all shadow-lg"
+            >
+              Go to Dashboard
+            </button>
+          </motion.div>
+        ) : step === 1 ? (
           <motion.div
             key="step1"
             initial={{ opacity: 0, x: -20 }}
@@ -211,47 +274,117 @@ export default function OrderService() {
             className="space-y-6"
           >
             <div className="bg-white border border-stone-200 rounded-3xl p-8 shadow-sm space-y-6">
-              <h2 className="text-xl font-bold text-stone-900">Available Professionals</h2>
-              <div className="space-y-4">
-                {pros.length === 0 ? (
-                  <div className="text-center py-12 text-stone-400 italic">
-                    No matching professionals found for this type of mission.
-                  </div>
-                ) : (
-                  pros.map((pro) => (
-                    <button
-                      key={pro.uid}
-                      onClick={() => setSelectedPro(pro)}
-                      className={`w-full p-4 rounded-2xl border-2 text-left transition-all flex items-center justify-between ${
-                        selectedPro?.uid === pro.uid ? 'border-emerald-600 bg-emerald-50' : 'border-stone-100 hover:border-stone-200'
-                      }`}
-                    >
-                      <div className="flex items-center gap-4">
-                        <div className="relative">
-                          <div className="w-12 h-12 bg-stone-100 rounded-full flex items-center justify-center text-stone-500 font-bold">
-                            {pro.displayName[0]}
-                          </div>
-                          <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white ${pro.isOnline ? 'bg-emerald-500' : 'bg-stone-300'}`}></div>
-                        </div>
-                        <div>
-                          <div className="font-bold text-stone-900 flex items-center gap-2">
-                            {pro.displayName}
-                            {pro.isOnline && <span className="text-[10px] bg-emerald-100 text-emerald-600 px-1.5 py-0.5 rounded-full uppercase tracking-wider">Online</span>}
-                          </div>
-                          <div className="flex items-center gap-1 text-stone-500 text-xs">
-                            <Star className="w-3 h-3 text-amber-400 fill-current" />
-                            {pro.rating} ({pro.reviewCount} reviews)
-                          </div>
-                          <div className="text-xs text-stone-400 mt-1 flex items-center gap-1">
-                            <MapPin className="w-3 h-3" /> {pro.location?.address || 'Unknown location'}
-                          </div>
-                        </div>
-                      </div>
-                      {selectedPro?.uid === pro.uid && <div className="w-6 h-6 bg-emerald-600 rounded-full flex items-center justify-center text-white"><Navigation className="w-3 h-3" /></div>}
-                    </button>
-                  ))
-                )}
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-bold text-stone-900">Available Professionals</h2>
+                <div className="flex bg-stone-100 p-1 rounded-xl">
+                  <button
+                    onClick={() => setViewMode('list')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
+                      viewMode === 'list' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-700'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" /> List
+                  </button>
+                  <button
+                    onClick={() => setViewMode('map')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
+                      viewMode === 'map' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-700'
+                    }`}
+                  >
+                    <MapIcon className="w-3.5 h-3.5" /> Map
+                  </button>
+                </div>
               </div>
+
+              {viewMode === 'list' ? (
+                <div className="space-y-4">
+                  {pros.length === 0 ? (
+                    <div className="text-center py-12 text-stone-400 italic">
+                      No matching professionals found for this type of mission.
+                    </div>
+                  ) : (
+                    pros.map((pro) => (
+                      <button
+                        key={pro.uid}
+                        onClick={() => setSelectedPro(pro)}
+                        className={`w-full p-4 rounded-2xl border-2 text-left transition-all flex items-center justify-between ${
+                          selectedPro?.uid === pro.uid ? 'border-emerald-600 bg-emerald-50' : 'border-stone-100 hover:border-stone-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-4">
+                          <div className="relative">
+                            <div className="w-12 h-12 bg-stone-100 rounded-full flex items-center justify-center text-stone-500 font-bold">
+                              {pro.displayName[0]}
+                            </div>
+                            <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white ${pro.isOnline ? 'bg-emerald-500' : 'bg-stone-300'}`}></div>
+                          </div>
+                          <div>
+                            <div className="font-bold text-stone-900 flex items-center gap-2">
+                              {pro.displayName}
+                              {pro.isOnline && <span className="text-[10px] bg-emerald-100 text-emerald-600 px-1.5 py-0.5 rounded-full uppercase tracking-wider">Online</span>}
+                            </div>
+                            <div className="flex items-center gap-1 text-stone-500 text-xs">
+                              <Star className="w-3 h-3 text-amber-400 fill-current" />
+                              {pro.rating} ({pro.reviewCount} reviews)
+                            </div>
+                            <div className="text-xs text-stone-400 mt-1 flex items-center gap-1">
+                              <MapPin className="w-3 h-3" /> {pro.location?.address || 'Unknown location'}
+                            </div>
+                          </div>
+                        </div>
+                        {selectedPro?.uid === pro.uid && <div className="w-6 h-6 bg-emerald-600 rounded-full flex items-center justify-center text-white"><Navigation className="w-3 h-3" /></div>}
+                      </button>
+                    ))
+                  )}
+                </div>
+              ) : (
+                <div className="h-[400px] rounded-2xl overflow-hidden border border-stone-200 relative">
+                  <MapContainer 
+                    center={mapCenter} 
+                    zoom={13} 
+                    style={{ height: '100%', width: '100%' }}
+                    scrollWheelZoom={false}
+                  >
+                    <ChangeView center={mapCenter} />
+                    <TileLayer
+                      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    />
+                    {pros.map((pro) => (
+                      pro.location && (
+                        <Marker 
+                          key={pro.uid} 
+                          position={[pro.location.lat, pro.location.lng]}
+                          icon={selectedPro?.uid === pro.uid ? selectedIcon : new L.Icon.Default()}
+                          eventHandlers={{
+                            click: () => setSelectedPro(pro),
+                          }}
+                        >
+                          <Popup>
+                            <div className="p-1">
+                              <div className="font-bold text-stone-900">{pro.displayName}</div>
+                              <div className="text-xs text-stone-500 flex items-center gap-1 mt-1">
+                                <Star className="w-3 h-3 text-amber-400 fill-current" />
+                                {pro.rating} ({pro.reviewCount})
+                              </div>
+                              <button
+                                onClick={() => setSelectedPro(pro)}
+                                className={`w-full mt-2 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                                  selectedPro?.uid === pro.uid 
+                                    ? 'bg-emerald-600 text-white' 
+                                    : 'bg-stone-900 text-white hover:bg-stone-800'
+                                }`}
+                              >
+                                {selectedPro?.uid === pro.uid ? 'Selected' : 'Select Pro'}
+                              </button>
+                            </div>
+                          </Popup>
+                        </Marker>
+                      )
+                    ))}
+                  </MapContainer>
+                </div>
+              )}
             </div>
 
             <div className="flex gap-4">

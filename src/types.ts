@@ -30,8 +30,18 @@ export interface Order {
   missionDescription: string;
   price: number;
   location: Location;
+  isEnRoute?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface Notification {
+  id: string;
+  userId: string;
+  title: string;
+  message: string;
+  read: boolean;
+  createdAt: string;
 }
 
 export interface Review {

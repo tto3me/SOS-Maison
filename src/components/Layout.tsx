@@ -6,6 +6,7 @@ import { signOut } from 'firebase/auth';
 import { Hammer, User, LogOut, LayoutDashboard, MapPin } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import NotificationBell from './NotificationBell';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -55,6 +56,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   {item.name}
                 </Link>
               ))}
+              <NotificationBell />
               <button
                 onClick={handleSignOut}
                 className="flex items-center gap-2 text-sm font-medium text-stone-500 hover:text-red-600 transition-colors"
